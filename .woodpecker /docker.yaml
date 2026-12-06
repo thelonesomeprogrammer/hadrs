@@ -2,7 +2,7 @@ steps:
   publish:
     image: woodpeckerci/plugin-docker-buildx
     settings:
-      repo: gitea.marrsus.dk/thelonesomeprogrammer/af.rs
+      repo: gitea.marrsus.dk/thelonesomeprogrammer/hadrs
       dockerfile: Dockerfile
       platforms: linux/amd64
       registry: gitea.marrsus.dk
