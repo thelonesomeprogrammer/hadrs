@@ -1,0 +1,83 @@
+[server]
+listen = "0.0.0.0:8123"            # internal network only
+public_host = "dash.example.com"   # HTTPS entry
+lan_host = "hadrs.lan"             # LAN HTTP entry
+
+[proxy]
+trusted = ["172.20.0.0/16"]        # proxy addresses
+secret_env = "HADRS_PROXY_SECRET"
+user_header = "Remote-User"        # set by the forward-auth provider
+
+[ha]
+url = "http://homeassistant:8123"
+token_env = "HA_TOKEN"
+
+[mqtt]
+host = "mosquitto"
+port = 1883
+client_id = "hadrs"
+username_env = "MQTT_USER"
+password_env = "MQTT_PASS"
+
+[allowlist]                         # LAN HTTP entry only
+"192.168.1.110/32" = { name = "hallway-panel" }
+
+[theme]
+preset = "ha-dark"                 # built-in: ha-dark, ha-light
+# any field below overrides the preset
+# accent = "#..."
+# radius_px = 12
+# font_scale = 1.0
+# icons = true
+
+[[device]]
+name = "hallway-panel"
+match_ip = "192.168.1.110"
+tier = "T1"                        # verified faster than T0
+poll_s = 10                        # grid refresh (T1 poll, T0 meta refresh)
+adapter = "ha"
+columns = 2
+no_horizontal_gestures = true
+theme = { font_scale = 1.2, icons = false }   # per-device overrides
+widgets = ["hall_lamp", "kitchen_dimmer", "garage_door", "outdoor_temp"]   # grid order
+
+[[device]]
+name = "default"                   # no widgets list: every widget, in config order
+tier = "T0"
+poll_s = 10
+columns = 3
+
+# MQTT widget on a Zigbee2MQTT device: JSON state, read with field
+[[widget]]
+id = "hall_lamp"
+kind = "toggle"
+label = "Hall"
+mqtt = { topic = "zigbee2mqtt/hall_lamp/set", payload_on = "ON", payload_off = "OFF", state_topic = "zigbee2mqtt/hall_lamp", field = "state" }
+
+# HA widgets are explicit: entity + service + data template (+ attribute and scale for sliders)
+[[widget]]
+id = "kitchen_dimmer"
+kind = "slider"
+label = "Kitchen"
+min = 0
+max = 100
+step = 10
+ha = { entity = "light.kitchen", service = "light.turn_on", data = { brightness_pct = "{value}" }, attribute = "brightness", scale = [0, 255] }
+
+[[widget]]
+id = "movie_scene"
+kind = "button"
+label = "Movie"
+ha = { entity = "scene.movie", service = "scene.turn_on" }
+
+[[widget]]
+id = "garage_door"
+kind = "button"
+label = "Garage"
+mqtt = { topic = "garage/door/cmd", payload = "toggle", qos = 1, state_topic = "garage/door/state" }
+
+[[widget]]
+id = "outdoor_temp"
+kind = "sensor"
+label = "Outside"
+mqtt = { state_topic = "zigbee2mqtt/outdoor_sensor", field = "temperature", unit = "°C", decimals = 1 }

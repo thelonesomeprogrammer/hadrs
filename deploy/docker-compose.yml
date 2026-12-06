@@ -1,0 +1,30 @@
+# Example: hadrs next to Caddy on a shared network, no published hadrs port.
+services:
+  hadrs:
+    image: hadrs:latest
+    build: ..
+    restart: unless-stopped
+    environment:
+      HADRS_PROXY_SECRET: ${HADRS_PROXY_SECRET}
+      HA_TOKEN: ${HA_TOKEN}
+      MQTT_USER: ${MQTT_USER}
+      MQTT_PASS: ${MQTT_PASS}
+    volumes:
+      - ./hadrs.toml:/config/hadrs.toml:ro
+    networks: [proxy]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      HADRS_PROXY_SECRET: ${HADRS_PROXY_SECRET}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    networks: [proxy]
+
+networks:
+  proxy:
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16

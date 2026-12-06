@@ -1,0 +1,43 @@
+# Reference setup: HTTPS entry with Authelia forward auth, and a LAN HTTP
+# entry for allowlisted HTTP-only panels. Keep the remote_ip list in step
+# with [allowlist] in hadrs.toml.
+
+dash.example.com {
+	request_header -Remote-User
+	request_header -Remote-Groups
+	request_header -Remote-Email
+	request_header -Remote-Name
+	request_header -X-Hadrs-Proxy-Secret
+	request_header -X-Hadrs-Entry
+
+	forward_auth authelia:9091 {
+		uri /api/authz/forward-auth
+		copy_headers Remote-User Remote-Groups Remote-Email Remote-Name
+	}
+
+	reverse_proxy hadrs:8123 {
+		header_up X-Hadrs-Proxy-Secret {env.HADRS_PROXY_SECRET}
+		header_up X-Hadrs-Entry https
+		flush_interval -1
+	}
+}
+
+http://hadrs.lan {
+	@allowlisted remote_ip 192.168.1.110/32
+
+	handle @allowlisted {
+		request_header -Remote-User
+		request_header -X-Hadrs-Proxy-Secret
+		request_header -X-Hadrs-Entry
+
+		reverse_proxy hadrs:8123 {
+			header_up X-Hadrs-Proxy-Secret {env.HADRS_PROXY_SECRET}
+			header_up X-Hadrs-Entry lan-http
+			flush_interval -1
+		}
+	}
+
+	handle {
+		respond 403
+	}
+}

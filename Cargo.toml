@@ -4,3 +4,38 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+anyhow = "1.0.105"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query", "form", "json", "matched-path"] }
+flate2 = "1.1.11"
+futures-util = "0.3.34"
+getrandom = "0.4.3"
+ipnet = "2.12.3"
+maud = "0.27.0"
+rumqttc = { version = "0.25.1", default-features = false, features = ["use-rustls-no-provider"] }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+serde_urlencoded = "0.7.1"
+subtle = "2.6.1"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "signal", "sync", "time", "macros", "io-util"] }
+tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-native-roots"] }
+toml = "1.2.3"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
+
+[dev-dependencies]
+criterion = "0.8.2"
+http-body-util = "0.1.5"
+rumqttd = "0.20.0"
+tower = { version = "0.5.3", features = ["util"] }
+
+[[bench]]
+name = "render"
+harness = false
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

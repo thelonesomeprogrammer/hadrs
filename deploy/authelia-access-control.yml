@@ -1,0 +1,7 @@
+# Authelia access control for the HTTPS entry only.
+access_control:
+  default_policy: deny
+  rules:
+    - domain: 'dash.example.com'
+      subject: ['group:users']
+      policy: one_factor
