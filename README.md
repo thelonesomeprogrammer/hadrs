@@ -64,10 +64,25 @@ curl -H 'Host: hadrs.lan' -H 'X-Hadrs-Proxy-Secret: dev' -H 'X-Hadrs-Entry: lan-
 ## Deploy
 
 `docker build -t hadrs .` builds a static binary on `scratch`, running as
-uid 65534, with a `HEALTHCHECK`. Mount the config at `/config/hadrs.toml` and
-pass secrets as environment variables. Publish no port: the proxy reaches
-hadrs on a shared network. `deploy/` has the reference Caddyfile, Authelia
-access-control rule and a compose file.
+uid 65534, with a `HEALTHCHECK`.
+
+`deploy/` is set up for hadrs joining an existing Docker network that the
+reverse proxy, Home Assistant, Mosquitto and Authelia already share:
+
+1. Copy `deploy/` to the server. Copy `.env.example` to `.env` and fill it in:
+   the network name, a proxy secret (`openssl rand -hex 32`), the HA token and
+   the MQTT credentials.
+2. Edit `hadrs.toml`: `proxy.trusted` (the proxy's address on that network),
+   the HA and broker container names, the allowlist, devices and widgets.
+3. `docker compose up -d`. hadrs publishes no port.
+4. Add the two site blocks from `deploy/Caddyfile` to the existing Caddy
+   config, and give Caddy the same `HADRS_PROXY_SECRET`. A Traefik or nginx
+   setup needs the same headers (see the proxy contract below).
+
+The LAN entry's `remote_ip` allowlist needs the panel's real IP at the proxy.
+Ports Docker publishes over IPv4 keep it by default. Over IPv6 through the
+userland proxy, or behind another NAT, the proxy sees the Docker gateway
+instead. Check the hadrs `warn` log for the address it refused.
 
 ## Proxy contract
 
