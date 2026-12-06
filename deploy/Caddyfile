@@ -1,6 +1,7 @@
-# Reference setup: HTTPS entry with Authelia forward auth, and a LAN HTTP
-# entry for allowlisted HTTP-only panels. Keep the remote_ip list in step
-# with [allowlist] in hadrs.toml.
+# Merge these two site blocks into your existing Caddy config. Caddy, Authelia
+# and hadrs share one Docker network, so `authelia` and `hadrs` resolve by
+# container name. HADRS_PROXY_SECRET must be in Caddy's environment and match
+# hadrs. Keep the remote_ip list in step with [allowlist] in hadrs.toml.
 
 dash.example.com {
 	request_header -Remote-User

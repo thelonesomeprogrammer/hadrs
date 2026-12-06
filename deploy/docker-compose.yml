@@ -1,30 +1,32 @@
-# Example: hadrs next to Caddy on a shared network, no published hadrs port.
+# hadrs on an existing Docker network that Home Assistant, Mosquitto,
+# Authelia and the reverse proxy already share. Only hadrs is started here.
+#
+#   cp .env.example .env    # fill in the secrets and the network name
+#   docker compose up -d
+#
+# Then add the two site blocks from ./Caddyfile to the existing proxy, and set
+# the same HADRS_PROXY_SECRET on the proxy container.
 services:
   hadrs:
     image: hadrs:latest
     build: ..
+    container_name: hadrs
     restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
-      HADRS_PROXY_SECRET: ${HADRS_PROXY_SECRET}
-      HA_TOKEN: ${HA_TOKEN}
-      MQTT_USER: ${MQTT_USER}
-      MQTT_PASS: ${MQTT_PASS}
+      HADRS_PROXY_SECRET: ${HADRS_PROXY_SECRET:?set in .env}
+      HA_TOKEN: ${HA_TOKEN:?set in .env}
+      MQTT_USER: ${MQTT_USER:-}
+      MQTT_PASS: ${MQTT_PASS:-}
+      HADRS_LOG: ${HADRS_LOG:-info}
     volumes:
       - ./hadrs.toml:/config/hadrs.toml:ro
     networks: [proxy]
-
-  caddy:
-    image: caddy:2
-    restart: unless-stopped
-    ports: ["80:80", "443:443"]
-    environment:
-      HADRS_PROXY_SECRET: ${HADRS_PROXY_SECRET}
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-    networks: [proxy]
+    # No ports: only the proxy reaches hadrs. The image has its own HEALTHCHECK.
 
 networks:
   proxy:
-    ipam:
-      config:
-        - subnet: 172.20.0.0/16
+    external: true
+    name: ${PROXY_NETWORK:-proxy}
