@@ -1,0 +1,13 @@
+steps:
+  publish:
+    image: woodpeckerci/plugin-docker-buildx
+    settings:
+      repo: gitea.marrsus.dk/thelonesomeprogrammer/af.rs
+      dockerfile: Dockerfile
+      platforms: linux/amd64
+      registry: gitea.marrsus.dk
+      custom_dns: "8.8.8.8,1.1.1.1"
+      username:
+        from_secret: gittea_user
+      password:
+        from_secret: gittea_pass
