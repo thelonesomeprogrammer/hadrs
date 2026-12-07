@@ -108,6 +108,7 @@ Every tile is a widget declared in config, targeting either an HA entity or MQTT
 | `toggle` | tap | `the widget's service` (for example homeassistant.toggle) | `payload_toggle` if set, else `payload_on` or `payload_off` picked from the last known state | entity state or `state_topic` |
 | `slider` | − and + buttons; each tap sends the next value, clamped to min and max | `call_service` with {value} filled into the widget's data template | the `payload` template with `{value}` filled in | the widget's attribute (scaled) or `state_topic` |
 | `sensor` | none | none | none | entity state or `state_topic` |
+| `fx` | − and + buttons and the title; they send `-`, `+` and `!` (for example previous effect, next effect, lights on/off) | `call_service` with `{value}` in the data template filled with `+`, `-` or `!` | publish `payload_up`, `payload_down` or `payload_press` (default `+`, `-`, `!`) | the widget's attribute (for example `effect`), the entity state, or `state_topic` |
 
 An MQTT `toggle` with no `payload_toggle` and no known state stays disabled until a state message arrives. The kinds stay few on purpose: each new kind adds markup and code to every page. HA widgets are fully explicit: each names its entity, service and data template, and a slider also names the attribute it reads and a scale (a light's brightness attribute runs 0 to 255, while brightness\_pct takes 0 to 100). hadrs has no built-in knowledge of HA domains. MQTT state topics take an optional field: when set, the payload is parsed as JSON and that key is used (as with Zigbee2MQTT, which publishes {"state":"ON",...}); without it, the raw payload is the value. An MQTT toggle is on when the value equals its payload\_on.
 
@@ -135,9 +136,9 @@ The page is dark by default and looks like Home Assistant's default dark theme, 
 | Route | Response |
 | --- | --- |
 | `GET /` | Full page for the device's profile; `?t=0` forces T0 |
-| `GET /?frag=1` | The tile grid only, for T1 polling; ETag and 304 when nothing changed |
+| `GET /?frag=1` | The tile grid only, for T1 polling; ETag and 304 when nothing changed. With `&wait=N` and a matching `If-None-Match`, the request is held up to N ms (at most 30 000) and answered as soon as the grid changes |
 | `POST /act/{widget_id}` | Optional form body `value=N`. With `X-Hadrs-Fetch: 1`: 204. Without: 303 back to `/`. 400 for an unknown widget or a bad value; 503 when the back end is down |
-| `POST /perf` | Beacon from the page (`tap_ms`, page timing); logged, never stored |
+| `POST /perf` | Beacon from the page (`tap_ms` with `changed`, page timing); logged, never stored |
 | `GET /favicon.ico` | Tiny cached icon |
 | `GET /healthz` | 200 when HA and MQTT are connected, else 503; from loopback without the guard |
 | `POST /auth/login_flow`, `/auth/login_flow/{id}`, `/auth/token` | Shelly adapter only (Shelly section) |
@@ -198,7 +199,8 @@ Budgets are hard limits measured on the Shelly Wall Display, the weakest device;
 
 - **Render from memory.** The state cache means a render never makes an upstream call.
 - **Compiled templates.** maud renders into a pre-sized buffer; the per-profile static parts (CSS, sprite) are built once at startup.
-- **304 on no change.** Pages carry an ETag from the cache's version counter.
+- **304 on no change.** Pages carry an ETag hashed from their content (rendered once per cache version), so a change the device does not show still gets a 304.
+- **The poll after a tap waits for the result.** The T1 script polls `/?frag=1&wait=1500` right after a tap. The server holds it until this grid changes, so the new state shows as soon as HA or MQTT reports it, not at the next poll interval. `tap_ms` is measured to that grid, and `changed` says whether it came (0 means the 1.5 s ran out).
 
 ### On the wire
 
@@ -502,6 +504,7 @@ Secrets (proxy secret, HA token, MQTT password) are never logged, at any level.
 
 - **Budgets in CI.** Render benchmark (criterion) against the p99 limit; the build fails if a page exceeds 30 KB gzip or the script exceeds 8 KB; idle memory checked in an integration run.
 - **On-device timing.** The page posts `performance.timing` and `tap_ms` to `/perf`, so G1 and G2 are measured where they matter.
+- **Tap to new state.** `examples/dev_backends` with `DEV_LAMP_DELAY_MS=250` acts like a slow Zigbee lamp. A tap on Hall should flip the tile in about 260 ms; before the held poll it took up to the 10 s poll interval.
 - **Tier tests.** Every page and action works with JS disabled (T0).
 - **Hand-off tests.** Against a test MQTT broker and a mock HA: each widget kind sends exactly one message with the expected target; 204 without waiting; 503 when the back end is down; 400 with nothing sent for an unknown widget or out-of-range value.
 - **Guard tests.** Refused: non-proxy peer, missing or wrong secret, missing or empty identity header on `https`, wrong `Host` for the entry, non-allowlisted IP on `lan-http`, client-sent `X-Forwarded-For`, POST with a foreign `Origin`. Accepted: allowlisted IP on `lan-http` with no identity header.

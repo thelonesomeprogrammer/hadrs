@@ -5,7 +5,8 @@
 //!   `homeassistant.toggle` and `scene.turn_on` to its own state and sends
 //!   `subscribe_entities` diffs back, and
 //! - an MQTT broker on 127.0.0.1:11883 with a fake Zigbee2MQTT lamp that
-//!   echoes `.../set` back as state.
+//!   echoes `.../set` back as state (after `DEV_LAMP_DELAY_MS`, default 0,
+//!   to act like a real Zigbee lamp).
 //!
 //! Then run hadrs with `examples/dev.toml` (see the README).
 
@@ -199,20 +200,31 @@ async fn fake_z2m() {
         .await
         .unwrap();
     let mut door_open = false;
+    let lamp_delay = Duration::from_millis(
+        std::env::var("DEV_LAMP_DELAY_MS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0),
+    );
     loop {
         match el.poll().await {
             Ok(rumqttc::Event::Incoming(rumqttc::Packet::Publish(p))) => {
                 let body = String::from_utf8_lossy(&p.payload).to_string();
                 println!("mqtt {} {}", p.topic, body);
                 if p.topic == "zigbee2mqtt/hall_lamp/set" {
-                    c.publish(
-                        "zigbee2mqtt/hall_lamp",
-                        q,
-                        true,
-                        format!(r#"{{"state":"{body}","linkquality":90}}"#),
-                    )
-                    .await
-                    .unwrap();
+                    // Real Zigbee lamps report back 100-500 ms later.
+                    let c = c.clone();
+                    tokio::spawn(async move {
+                        tokio::time::sleep(lamp_delay).await;
+                        c.publish(
+                            "zigbee2mqtt/hall_lamp",
+                            q,
+                            true,
+                            format!(r#"{{"state":"{body}","linkquality":90}}"#),
+                        )
+                        .await
+                        .unwrap();
+                    });
                 } else if p.topic == "garage/door/cmd" {
                     door_open = !door_open;
                     c.publish(

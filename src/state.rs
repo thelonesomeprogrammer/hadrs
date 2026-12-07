@@ -4,6 +4,9 @@
 use std::collections::HashMap;
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
+
+use tokio::sync::Notify;
 
 use serde_json::{Map, Value};
 
@@ -47,6 +50,8 @@ pub struct Cache {
     mqtt: RwLock<HashMap<String, MqttValue>>,
     precision: RwLock<HashMap<String, u32>>,
     version: AtomicU64,
+    /// Woken on every version bump; held fragment polls wait on it.
+    changed: Notify,
     ha_up: AtomicBool,
     mqtt_up: AtomicBool,
 }
@@ -63,6 +68,22 @@ impl Cache {
 
     fn bump(&self) {
         self.version.fetch_add(1, Ordering::AcqRel);
+        self.changed.notify_waiters();
+    }
+
+    /// Wait until the version is no longer `v`, or `max` has passed.
+    /// Returns whether it changed.
+    pub async fn changed_since(&self, v: u64, max: Duration) -> bool {
+        let n = self.changed.notified();
+        let mut n = std::pin::pin!(n);
+        // Register before checking, so a bump between the check and the
+        // await is not missed.
+        n.as_mut().enable();
+        if self.version() != v {
+            return true;
+        }
+        let _ = tokio::time::timeout(max, n).await;
+        self.version() != v
     }
 
     pub fn ha_up(&self) -> bool {
@@ -123,5 +144,32 @@ impl Cache {
         m.insert(topic.to_string(), v);
         drop(m);
         self.bump();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::time::Instant;
+
+    #[tokio::test]
+    async fn changed_since_wakes_on_bump_and_times_out() {
+        let c = Arc::new(Cache::new());
+        let v = c.version();
+        let t = Instant::now();
+        assert!(!c.changed_since(v, Duration::from_millis(50)).await);
+        assert!(t.elapsed() >= Duration::from_millis(50));
+
+        let c2 = c.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            c2.set_mqtt_up(true);
+        });
+        let t = Instant::now();
+        assert!(c.changed_since(v, Duration::from_secs(5)).await);
+        assert!(t.elapsed() < Duration::from_secs(1));
+        // Already changed: returns at once.
+        assert!(c.changed_since(v, Duration::from_secs(5)).await);
     }
 }

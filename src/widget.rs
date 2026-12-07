@@ -58,6 +58,34 @@ pub enum Action {
     },
 }
 
+/// Which of an fx widget's three buttons was tapped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FxCmd {
+    Up,
+    Down,
+    Press,
+}
+
+impl FxCmd {
+    /// What the form posts as `value`, and the default payload.
+    pub fn symbol(self) -> &'static str {
+        match self {
+            FxCmd::Up => "+",
+            FxCmd::Down => "-",
+            FxCmd::Press => "!",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<FxCmd> {
+        match s {
+            "+" => Some(FxCmd::Up),
+            "-" => Some(FxCmd::Down),
+            "!" => Some(FxCmd::Press),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum ActError {
     /// The value is missing, out of range or off-step; nothing is sent.
@@ -195,6 +223,18 @@ fn view_ha(w: &Widget, h: &HaWidget, cache: &Cache) -> View {
                 cap(&e.state),
             ),
             Kind::Button => simple(TileState::Value, ""),
+            Kind::Fx => {
+                // The attribute (for example a light's `effect`) or the state.
+                let text = match &h.attribute {
+                    Some(a) => match e.attrs.get(a) {
+                        Some(Value::String(s)) => s.clone(),
+                        Some(Value::Null) | None => String::new(),
+                        Some(o) => o.to_string(),
+                    },
+                    None => e.state.clone(),
+                };
+                simple(TileState::Value, with_unit(text, unit))
+            }
             Kind::Sensor => {
                 let text = match e.state.parse::<f64>() {
                     Ok(n) if n.is_finite() => match precision {
@@ -248,7 +288,7 @@ fn view_mqtt(w: &Widget, m: &MqttWidget, cache: &Cache) -> View {
         .map(|t| cache.mqtt(t).and_then(|v| v.read(m.field.as_deref())));
     match (w.kind, value) {
         // A button with no state topic shows only the press.
-        (Kind::Button, None) => simple(TileState::Value, ""),
+        (Kind::Button | Kind::Fx, None) => simple(TileState::Value, ""),
         (Kind::Toggle, None) => simple(TileState::Value, ""),
         (_, Some(None)) => {
             let mut v = simple(TileState::Pending, "…");
@@ -280,7 +320,7 @@ fn view_mqtt(w: &Widget, m: &MqttWidget, cache: &Cache) -> View {
                 plus,
             }
         }
-        (Kind::Sensor | Kind::Button, Some(Some(s))) => {
+        (Kind::Sensor | Kind::Button | Kind::Fx, Some(Some(s))) => {
             let text = match (s.trim().parse::<f64>(), m.decimals) {
                 (Ok(n), Some(d)) if n.is_finite() => fmt_fixed(n, d),
                 _ => s,
@@ -315,10 +355,60 @@ pub fn fill(t: &Value, v: f64) -> Value {
     }
 }
 
+/// Fill `{value}` into a template with text (always a JSON string).
+pub fn fill_str(t: &Value, v: &str) -> Value {
+    match t {
+        Value::String(s) => Value::String(s.replace("{value}", v)),
+        Value::Array(a) => Value::Array(a.iter().map(|x| fill_str(x, v)).collect()),
+        Value::Object(o) => Value::Object(
+            o.iter()
+                .map(|(k, x)| (k.clone(), fill_str(x, v)))
+                .collect::<Map<_, _>>(),
+        ),
+        o => o.clone(),
+    }
+}
+
+/// Turn a tap on one of an fx widget's buttons into the message to send.
+pub fn action_fx(w: &Widget, cmd: FxCmd) -> Result<Action, ActError> {
+    if w.kind != Kind::Fx {
+        return Err(ActError::BadValue("not an fx widget"));
+    }
+    match &w.backend {
+        Backend::Ha(h) => {
+            let (domain, service) = h
+                .service
+                .clone()
+                .ok_or(ActError::NotActionable("no service"))?;
+            Ok(Action::Ha {
+                domain,
+                service,
+                data: fill_str(&h.data, cmd.symbol()),
+                entity: h.entity.clone(),
+            })
+        }
+        Backend::Mqtt(m) => {
+            let topic = m.topic.clone().ok_or(ActError::NotActionable("no topic"))?;
+            let set = match cmd {
+                FxCmd::Up => &m.payload_up,
+                FxCmd::Down => &m.payload_down,
+                FxCmd::Press => &m.payload_press,
+            };
+            Ok(Action::Mqtt {
+                topic,
+                payload: set.clone().unwrap_or_else(|| cmd.symbol().to_string()),
+                qos: m.qos,
+                retain: m.retain,
+            })
+        }
+    }
+}
+
 /// Turn a tap into the one message to send. Checks the value first.
 pub fn action(w: &Widget, value: Option<f64>, cache: &Cache) -> Result<Action, ActError> {
     let value = match w.kind {
         Kind::Sensor => return Err(ActError::NotActionable("a sensor takes no action")),
+        Kind::Fx => return Err(ActError::BadValue("missing value (+, - or !)")),
         Kind::Slider => Some(check_value(
             w,
             value.ok_or(ActError::BadValue("missing value"))?,
@@ -368,7 +458,7 @@ pub fn action(w: &Widget, value: Option<f64>, cache: &Cache) -> Result<Action, A
                         }
                     }
                 },
-                Kind::Sensor => unreachable!(),
+                Kind::Sensor | Kind::Fx => unreachable!(),
             };
             Ok(Action::Mqtt {
                 topic,
@@ -485,6 +575,9 @@ mod tests {
                 payload_on: Some("ON".into()),
                 payload_off: Some("OFF".into()),
                 payload_toggle: None,
+                payload_up: None,
+                payload_down: None,
+                payload_press: None,
                 state_topic: Some("z/t".into()),
                 field: Some("state".into()),
                 unit: None,
@@ -532,6 +625,80 @@ mod tests {
         );
         assert_eq!(fmt_num(10.0), "10");
         assert_eq!(fmt_num(0.1 + 0.2), "0.3");
+    }
+
+    #[test]
+    fn fx_sends_plus_minus_bang() {
+        let c = Cache::new();
+        c.set_mqtt_up(true);
+        let w = Widget {
+            id: "fx".into(),
+            kind: Kind::Fx,
+            label: "FX".into(),
+            icon: None,
+            min: 0.0,
+            max: 0.0,
+            step: 1.0,
+            backend: Backend::Mqtt(MqttWidget {
+                topic: Some("led/fx".into()),
+                payload: None,
+                payload_on: None,
+                payload_off: None,
+                payload_toggle: None,
+                payload_up: None,
+                payload_down: None,
+                payload_press: Some("random".into()),
+                state_topic: Some("led/fx/state".into()),
+                field: None,
+                unit: None,
+                decimals: None,
+                qos: 0,
+                retain: false,
+            }),
+        };
+        let p = |cmd| match action_fx(&w, cmd).unwrap() {
+            Action::Mqtt { payload, .. } => payload,
+            a => panic!("{a:?}"),
+        };
+        assert_eq!(p(FxCmd::Up), "+");
+        assert_eq!(p(FxCmd::Down), "-");
+        assert_eq!(p(FxCmd::Press), "random");
+        assert_eq!(FxCmd::parse("!"), Some(FxCmd::Press));
+        assert_eq!(FxCmd::parse("x"), None);
+        assert!(matches!(action(&w, None, &c), Err(ActError::BadValue(_))));
+        assert_eq!(view(&w, &c).state, TileState::Pending);
+        c.mqtt_set("led/fx/state", MqttValue::new(b"Rainbow"));
+        assert_eq!(view(&w, &c).text, "Rainbow");
+    }
+
+    #[test]
+    fn fx_ha_fills_symbol_as_text() {
+        let w = Widget {
+            id: "fx".into(),
+            kind: Kind::Fx,
+            label: "FX".into(),
+            icon: None,
+            min: 0.0,
+            max: 0.0,
+            step: 1.0,
+            backend: Backend::Ha(HaWidget {
+                entity: Some("light.strip".into()),
+                service: Some(("script".into(), "fx".into())),
+                data: json!({"step": "{value}"}),
+                attribute: Some("effect".into()),
+                scale: None,
+                unit: None,
+            }),
+        };
+        assert_eq!(
+            action_fx(&w, FxCmd::Down).unwrap(),
+            Action::Ha {
+                domain: "script".into(),
+                service: "fx".into(),
+                data: json!({"step": "-"}),
+                entity: Some("light.strip".into())
+            }
+        );
     }
 
     #[test]
