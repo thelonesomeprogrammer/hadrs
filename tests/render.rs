@@ -203,3 +203,69 @@ async fn states_shown() {
     assert!(f.contains("class=\"t on\""));
     assert!(f.contains("4.4°C"));
 }
+
+#[tokio::test]
+async fn held_poll_answers_when_the_grid_changes() {
+    use std::time::{Duration, Instant};
+    let t = setup();
+    let (r, _) = send(&t.router, lan("GET", "/?frag=1"), "").await;
+    let etag = r.headers()["etag"].to_str().unwrap().to_string();
+
+    // No change: held for the whole wait, then 304.
+    let t0 = Instant::now();
+    let (r, _) = send(
+        &t.router,
+        lan("GET", "/?frag=1&wait=300").header("if-none-match", &etag),
+        "",
+    )
+    .await;
+    assert_eq!(r.status(), 304);
+    assert!(t0.elapsed() >= Duration::from_millis(300));
+
+    // A change to an entity this device does not show keeps it held.
+    let cache = t.app.cache.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        cache.ha_update(|m| {
+            m.insert(
+                "scene.movie".into(),
+                hadrs::state::HaEntity {
+                    state: "x".into(),
+                    attrs: Default::default(),
+                },
+            );
+        });
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        // This one changes the grid (MQTT tiles leave Offline).
+        cache.set_mqtt_up(true);
+    });
+    let t0 = Instant::now();
+    let (r, b) = send(
+        &t.router,
+        lan("GET", "/?frag=1&wait=5000").header("if-none-match", &etag),
+        "",
+    )
+    .await;
+    let took = t0.elapsed();
+    assert_eq!(r.status(), 200);
+    assert!(!b.is_empty());
+    assert!(
+        took >= Duration::from_millis(200),
+        "held past the unrelated change: {took:?}"
+    );
+    assert!(
+        took < Duration::from_secs(2),
+        "answered on the change: {took:?}"
+    );
+    assert_ne!(r.headers()["etag"].to_str().unwrap(), etag);
+}
+
+#[tokio::test]
+async fn wait_is_ignored_without_a_matching_etag() {
+    use std::time::{Duration, Instant};
+    let t = setup();
+    let t0 = Instant::now();
+    let (r, _) = send(&t.router, lan("GET", "/?frag=1&wait=5000"), "").await;
+    assert_eq!(r.status(), 200);
+    assert!(t0.elapsed() < Duration::from_secs(1));
+}

@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::io::Write;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::body::Bytes;
@@ -123,10 +123,16 @@ impl App {
             && (self.cfg.mqtt.is_none() || self.cache.mqtt_up())
     }
 
-    fn etag(version: u64, key: PageKey) -> String {
+    /// From the content, so a change elsewhere in the cache that leaves
+    /// this grid as it was still gets a 304.
+    fn etag(body: &[u8], key: PageKey) -> String {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::hash::DefaultHasher::new();
+        body.hash(&mut h);
+        let sum = h.finish();
         let (d, t, f, frag) = key;
         format!(
-            "W/\"{version:x}.{d}.{}{}{}\"",
+            "W/\"{sum:016x}.{d}.{}{}{}\"",
             t.as_str(),
             if f { "f" } else { "" },
             if frag { "g" } else { "p" }
@@ -153,13 +159,14 @@ impl App {
         let html = if frag {
             render::grid(&cx)
         } else {
-            render::page(&cx, &Self::etag(version, (device, tier, forced_t0, true)))
+            let grid = self.rendered((device, tier, forced_t0, true));
+            render::page(&cx, &grid.etag)
         };
         let plain = Bytes::from(html);
         let gz = Bytes::from(gzip(&plain));
         let r = Arc::new(Rendered {
             version,
-            etag: Self::etag(version, key),
+            etag: Self::etag(&plain, key),
             plain,
             gz,
         });
@@ -237,7 +244,13 @@ async fn not_found() -> Response {
 struct PageQuery {
     frag: Option<String>,
     t: Option<String>,
+    /// Fragment polls only: hold a 304 for up to this many ms, answering as
+    /// soon as the grid changes.
+    wait: Option<u64>,
 }
+
+/// The longest a fragment poll is held.
+const MAX_WAIT_MS: u64 = 30_000;
 
 fn accepts_gzip(h: &HeaderMap) -> bool {
     h.get_all(header::ACCEPT_ENCODING)
@@ -268,12 +281,29 @@ async fn index(
 ) -> Response {
     let (tier, forced) = client_tier(&app, &client, &q);
     let frag = q.frag.as_deref() == Some("1");
-    let r = app.rendered((client.device, tier, forced, frag));
-    let mut res = if headers
+    let key = (client.device, tier, forced, frag);
+    let inm = headers
         .get(header::IF_NONE_MATCH)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.split(',').any(|e| e.trim() == r.etag))
-    {
+        .map(str::to_owned);
+    let fresh = |r: &Rendered| {
+        inm.as_deref()
+            .is_some_and(|v| v.split(',').any(|e| e.trim() == r.etag))
+    };
+    let mut r = app.rendered(key);
+    // A held poll: wait for this grid to change, not just the cache.
+    let wait = q.wait.filter(|_| frag).unwrap_or(0).min(MAX_WAIT_MS);
+    if wait > 0 && fresh(&r) {
+        let until = Instant::now() + Duration::from_millis(wait);
+        while fresh(&r) {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() || !app.cache.changed_since(r.version, left).await {
+                break;
+            }
+            r = app.rendered(key);
+        }
+    }
+    let mut res = if fresh(&r) {
         StatusCode::NOT_MODIFIED.into_response()
     } else if accepts_gzip(&headers) {
         let mut res = r.gz.clone().into_response();

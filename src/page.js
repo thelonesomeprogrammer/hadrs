@@ -10,12 +10,13 @@ var g=d.getElementById('g'),t=d.createElement('div');t.innerHTML=s;var n=t.first
 function press(){down=1}
 function release(){down=0;if(pend!==null)setTimeout(function(){if(!down&&pend!==null)apply(pend)},400)}
 // One poll at a time: a newer poll aborts the older one and only its answer is used.
+// After a tap the server holds the poll (wait=) until the grid changes, so the new state shows at once.
 function poll(t0){clearTimeout(tm);var my=++seq,h={};if(cur)cur.abort();if(et)h['If-None-Match']=et;
-cur=x('GET','/?frag=1',h,null,function(r){if(my!=seq)return;cur=null;
+cur=x('GET','/?frag=1'+(t0?'&wait=1500':''),h,null,function(r){if(my!=seq)return;cur=null;
 if(r.status==200){var e=r.getResponseHeader('ETag');if(e)et=e;apply(r.responseText);miss=0;stale(0)}
 else if(r.status==304){miss=0;stale(0)}
 else if(++miss>=2)stale(1);
-if(t0)beacon({tap_ms:now()-t0});
+if(t0)beacon({tap_ms:now()-t0,changed:r.status==200?1:0});
 tm=setTimeout(function(){poll()},P)})}
 d.addEventListener('touchstart',press,true);d.addEventListener('mousedown',press,true);
 d.addEventListener('touchend',release,true);d.addEventListener('touchcancel',release,true);d.addEventListener('mouseup',release,true);
