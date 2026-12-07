@@ -23,11 +23,11 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tracing::{debug, info, trace};
 
-use crate::config::{Config, Tier};
+use crate::config::{Config, Kind, Tier};
 use crate::guard::{self, Client};
 use crate::render::{self, Profile};
 use crate::state::Cache;
-use crate::widget::{self, ActError, Action};
+use crate::widget::{self, ActError, Action, FxCmd};
 
 /// Where taps go.
 #[derive(Default, Clone)]
@@ -315,18 +315,27 @@ async fn act(
         return (StatusCode::BAD_REQUEST, "unknown widget\n").into_response();
     };
     let form: HashMap<String, String> = serde_urlencoded::from_bytes(&body).unwrap_or_default();
-    let value = match form
-        .get("value")
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-    {
-        None => None,
-        Some(s) => match s.parse::<f64>() {
-            Ok(v) => Some(v),
-            Err(_) => return (StatusCode::BAD_REQUEST, "bad value\n").into_response(),
-        },
+    let result = if w.kind == Kind::Fx {
+        // fx posts its button as `value`: +, - or !.
+        match form.get("value").and_then(|s| FxCmd::parse(s.trim())) {
+            Some(cmd) => widget::action_fx(w, cmd),
+            None => Err(ActError::BadValue("value must be +, - or !")),
+        }
+    } else {
+        let value = match form
+            .get("value")
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        {
+            None => None,
+            Some(s) => match s.parse::<f64>() {
+                Ok(v) => Some(v),
+                Err(_) => return (StatusCode::BAD_REQUEST, "bad value\n").into_response(),
+            },
+        };
+        widget::action(w, value, &app.cache)
     };
-    let action = match widget::action(w, value, &app.cache) {
+    let action = match result {
         Ok(a) => a,
         Err(ActError::BadValue(why)) | Err(ActError::NotActionable(why)) => {
             debug!(target: "hadrs::act", "{id}: refused: {why}");

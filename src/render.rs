@@ -107,6 +107,28 @@ fn tile(cx: &Ctx, w: &Widget) -> Markup {
                         }
                     }
                 }
+                Kind::Fx => {
+                    div class=(class) {
+                        form.h method="post" action=(action) {
+                            input type="hidden" name="value" value="!";
+                            button.h type="submit" disabled[v.disabled] {
+                                (icon(cx, w))
+                                span.l { (w.label) }
+                                span.v { (v.text) }
+                            }
+                        }
+                        div.s {
+                            form method="post" action=(action) {
+                                input type="hidden" name="value" value="-";
+                                button type="submit" aria-label="Down" disabled[v.disabled] { "−" }
+                            }
+                            form method="post" action=(action) {
+                                input type="hidden" name="value" value="+";
+                                button type="submit" aria-label="Up" disabled[v.disabled] { "+" }
+                            }
+                        }
+                    }
+                }
                 Kind::Sensor => {
                     div class=(class) {
                         (icon(cx, w))

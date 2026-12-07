@@ -17,7 +17,8 @@ Milestones 1 to 3 of the spec:
   with both entries, `tracing` logs, Docker image.
 - **Hand-off.** `POST /act/{id}` sends one HA `call_service` or one MQTT
   publish and answers 204 (or 303) at once; 400 for an unknown widget or a bad
-  value; 503 when the back end is down. Sliders are −/+ steppers.
+  value; 503 when the back end is down. Sliders are −/+ steppers. `fx` tiles
+  send `-`, `+` or `!` (title tap) for effect lights.
 - **Shelly adapter.** `/auth/login_flow`, `/auth/login_flow/{id}`,
   `/auth/token` and `/favicon.ico`, mounted when a device has `adapter = "ha"`.
 

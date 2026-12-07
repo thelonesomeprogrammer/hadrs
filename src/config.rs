@@ -146,6 +146,9 @@ struct RawMqttTarget {
     payload_on: Option<String>,
     payload_off: Option<String>,
     payload_toggle: Option<String>,
+    payload_up: Option<String>,
+    payload_down: Option<String>,
+    payload_press: Option<String>,
     state_topic: Option<String>,
     field: Option<String>,
     unit: Option<String>,
@@ -245,6 +248,8 @@ pub enum Kind {
     Toggle,
     Slider,
     Sensor,
+    /// Three buttons: − sends `-`, + sends `+`, the title sends `!`.
+    Fx,
 }
 
 #[derive(Debug, Clone)]
@@ -265,6 +270,10 @@ pub struct MqttWidget {
     pub payload_on: Option<String>,
     pub payload_off: Option<String>,
     pub payload_toggle: Option<String>,
+    /// fx: what +, − and the title send (default `+`, `-`, `!`).
+    pub payload_up: Option<String>,
+    pub payload_down: Option<String>,
+    pub payload_press: Option<String>,
     pub state_topic: Option<String>,
     pub field: Option<String>,
     pub unit: Option<String>,
@@ -603,11 +612,12 @@ pub fn parse(
             "toggle" => Kind::Toggle,
             "slider" => Kind::Slider,
             "sensor" => Kind::Sensor,
+            "fx" => Kind::Fx,
             o => {
                 return Err(cx.err(
                     off,
                     key("kind"),
-                    format!("unknown kind {o:?} (button, toggle, slider, sensor)"),
+                    format!("unknown kind {o:?} (button, toggle, slider, sensor, fx)"),
                 ));
             }
         };
@@ -651,7 +661,7 @@ pub fn parse(
                 if ha.is_none() {
                     return Err(cx.err(off, key("ha"), "HA widget but no [ha] section"));
                 }
-                if h.entity.is_none() && kind != Kind::Button {
+                if h.entity.is_none() && !matches!(kind, Kind::Button | Kind::Fx) {
                     return Err(cx.err(off, key("ha.entity"), "missing entity"));
                 }
                 let service = match (&h.service, kind) {
@@ -688,6 +698,13 @@ pub fn parse(
                         off,
                         key("ha.data"),
                         "a slider's data needs a \"{value}\" placeholder",
+                    ));
+                }
+                if kind == Kind::Fx && !contains_value(&data) {
+                    return Err(cx.err(
+                        off,
+                        key("ha.data"),
+                        "an fx widget's data needs a \"{value}\" placeholder (filled with +, - or !)",
                     ));
                 }
                 let scale = match h.scale {
@@ -772,6 +789,9 @@ pub fn parse(
                     payload_on: m.payload_on.clone(),
                     payload_off: m.payload_off.clone(),
                     payload_toggle: m.payload_toggle.clone(),
+                    payload_up: m.payload_up.clone(),
+                    payload_down: m.payload_down.clone(),
+                    payload_press: m.payload_press.clone(),
                     state_topic: m.state_topic.clone(),
                     field: m.field.clone(),
                     unit: m.unit.clone(),

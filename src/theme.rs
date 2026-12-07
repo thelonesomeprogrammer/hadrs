@@ -123,6 +123,8 @@ body{{touch-action:{ta}}}\
 #g:after{{content:\"\";display:table;clear:both}}\
 .c{{float:left;width:{w:.4}%;padding:4px}}\
 .t{{display:block;position:relative;width:100%;height:{h}px;margin:0;padding:10px 12px;border:0;border-radius:{r}px;background:{card};color:{tx};text-align:left;font:inherit;overflow:hidden;touch-action:manipulation}}\
+.h{{position:absolute;left:0;top:0;right:0;bottom:52px;margin:0;padding:0;border:0;border-radius:{r}px {r}px 0 0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;-webkit-appearance:none;appearance:none}}\
+.h:active{{background:{acc};color:#fff}}\
 button.t,.s button{{cursor:pointer;-webkit-appearance:none;appearance:none}}\
 form{{margin:0}}\
 .l{{position:absolute;left:12px;right:44px;top:10px;line-height:1.3;font-size:.95em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}\

@@ -42,7 +42,7 @@ adapter = "ha"
 columns = 2
 no_horizontal_gestures = true
 theme = { font_scale = 1.2 }   # per-device overrides
-widgets = ["hall_lamp", "kitchen_dimmer", "garage_door", "outdoor_temp"]   # grid order
+widgets = ["hall_lamp", "kitchen_dimmer", "led_fx", "garage_door", "outdoor_temp"]   # grid order
 
 [[device]]
 name = "default"                   # no widgets list: every widget, in config order
@@ -89,3 +89,11 @@ icon = "thermo"
 kind = "sensor"
 label = "Outside"
 mqtt = { state_topic = "zigbee2mqtt/outdoor_sensor", field = "temperature", unit = "°C", decimals = 1 }
+
+# fx: − sends "-", + sends "+", tapping the title sends "!" (here: lights on/off).
+# Override with payload_down, payload_up and payload_press.
+[[widget]]
+id = "led_fx"
+kind = "fx"
+label = "LED FX"
+mqtt = { topic = "led/fx/set", state_topic = "led/fx/state" }
